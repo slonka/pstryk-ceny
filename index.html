@@ -204,7 +204,7 @@
     const end = nextDay(dateStr);
     const url = `${API_BASE}${path}?resolution=hour&window_start=${dateStr}T00:00:00&window_end=${end}T00:00:00`;
     const res = await fetch(url, {
-      headers: { 'Authorization': `Token ${apiKey}` }
+      headers: { 'Authorization': apiKey }
     });
     if (!res.ok) {
       const body = await res.text().catch(() => '');
