@@ -172,7 +172,10 @@
   document.getElementById('date').value = new Date().toISOString().slice(0, 10);
 
   const savedKey = localStorage.getItem('pstryk_api_key');
-  if (savedKey) document.getElementById('apiKey').value = savedKey;
+  if (savedKey) {
+    document.getElementById('apiKey').value = savedKey;
+    fetchData();
+  }
 
   // ── Helpers ──────────────────────────────────────────
   function nextDay(dateStr) {
