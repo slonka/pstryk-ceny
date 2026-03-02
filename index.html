@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ceny energii – Pstryk</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/luxon@3.4.4/build/global/luxon.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-luxon@1.3.1/dist/chartjs-adapter-luxon.umd.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: linear-gradient(160deg, #e8f4f8 0%, #dde8f0 100%);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+    }
+
+    .card {
+      background: #ffffff;
+      border-radius: 20px;
+      padding: 28px 32px 24px;
+      width: 100%;
+      max-width: 940px;
+      box-shadow: 0 6px 32px rgba(0, 100, 140, 0.1);
+    }
+
+    /* ── Controls ─────────────────────────────── */
+    .controls {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      margin-bottom: 28px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .field label {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: #aab4be;
+    }
+
+    .field input {
+      border: 1.5px solid #e4e9ed;
+      border-radius: 10px;
+      padding: 9px 14px;
+      font-size: 14px;
+      color: #2d3748;
+      outline: none;
+      background: #fafbfc;
+      transition: border-color 0.18s;
+    }
+
+    .field input[type="text"] { width: 310px; }
+    .field input:focus { border-color: #00bcd4; background: #fff; }
+
+    .btn {
+      background: linear-gradient(135deg, #00bcd4 0%, #0097a7 100%);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 24px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      height: 40px;
+      letter-spacing: 0.2px;
+      transition: opacity 0.18s, transform 0.1s;
+      white-space: nowrap;
+    }
+
+    .btn:hover  { opacity: 0.88; transform: translateY(-1px); }
+    .btn:active { transform: translateY(0); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+
+    /* ── Chart header ─────────────────────────── */
+    .chart-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 2px;
+    }
+
+    .chart-title {
+      font-size: 17px;
+      font-weight: 700;
+      color: #1a2433;
+    }
+
+    .axis-hint {
+      font-size: 11px;
+      color: #aab4be;
+      margin-bottom: 6px;
+    }
+
+    .chart-wrap {
+      position: relative;
+      height: 310px;
+    }
+
+    /* ── Notice ───────────────────────────────── */
+    .notice {
+      border-radius: 9px;
+      padding: 10px 15px;
+      font-size: 13px;
+      line-height: 1.5;
+      margin-bottom: 16px;
+      display: none;
+    }
+
+    .notice.error {
+      background: #fff5f5;
+      color: #c0392b;
+      border-left: 3px solid #e74c3c;
+    }
+
+    .notice.warn {
+      background: #fffbf0;
+      color: #856404;
+      border-left: 3px solid #f0ad4e;
+    }
+
+    /* ── Footer ───────────────────────────────── */
+    .footer {
+      margin-top: 20px;
+      padding-top: 18px;
+      border-top: 1px solid #f0f2f5;
+      text-align: center;
+    }
+
+    .footer a {
+      color: #00bcd4;
+      font-size: 14px;
+      font-weight: 600;
+      text-decoration: none;
+      letter-spacing: 0.3px;
+    }
+
+    .footer a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+<div class="card">
+
+  <div class="controls">
+    <div class="field">
+      <label for="apiKey">Klucz API Pstryk</label>
+      <input type="text" id="apiKey" placeholder="Wklej klucz z aplikacji (Konto → Urządzenia i integracje)">
+    </div>
+    <div class="field">
+      <label for="date">Data</label>
+      <input type="date" id="date">
+    </div>
+    <button class="btn" id="fetchBtn" onclick="fetchData()">Pobierz dane</button>
+  </div>
+
+  <div id="notice" class="notice"></div>
+
+  <div class="chart-meta">
+    <span class="chart-title">Trend cen zakupu i sprzedaży energii</span>
+  </div>
+  <div class="axis-hint">Cena (zł/kWh)</div>
+
+  <div class="chart-wrap">
+    <canvas id="chart"></canvas>
+  </div>
+
+  <div class="footer">
+    <a href="https://pstryk.pl/ceny" target="_blank">Natychmiastowe sterowanie ręczne → pstryk.pl/ceny</a>
+  </div>
+
+</div>
+
+<script>
+  const API_BASE = 'https://api.pstryk.pl/integrations/';
+  let chart = null;
+
+  // ── Init defaults ────────────────────────────────────
+  document.getElementById('date').value = new Date().toISOString().slice(0, 10);
+
+  const savedKey = localStorage.getItem('pstryk_api_key');
+  if (savedKey) document.getElementById('apiKey').value = savedKey;
+
+  // ── Helpers ──────────────────────────────────────────
+  function nextDay(dateStr) {
+    const d = new Date(dateStr + 'T12:00:00Z'); // noon avoids DST edge cases
+    d.setUTCDate(d.getUTCDate() + 1);
+    return d.toISOString().slice(0, 10);
+  }
+
+  async function apiFetch(apiKey, path, dateStr) {
+    const end = nextDay(dateStr);
+    const url = `${API_BASE}${path}?resolution=hour&window_start=${dateStr}T00:00:00&window_end=${end}T00:00:00`;
+    const res = await fetch(url, {
+      headers: { 'Authorization': `Token ${apiKey}` }
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      throw Object.assign(new Error(body.slice(0, 120) || res.statusText), { status: res.status });
+    }
+    return res.json();
+  }
+
+  function parseFrames(data) {
+    return (data.frames || []).map(f => ({
+      x: f.start,
+      y: parseFloat(String(f.price_gross).replace(',', '.'))
+    }));
+  }
+
+  // ── Fetch & render ───────────────────────────────────
+  async function fetchData() {
+    const apiKey = document.getElementById('apiKey').value.trim();
+    const dateStr = document.getElementById('date').value;
+
+    if (!apiKey) { showNotice('error', 'Wprowadź klucz API Pstryk.'); return; }
+    if (!dateStr) { showNotice('error', 'Wybierz datę.'); return; }
+
+    localStorage.setItem('pstryk_api_key', apiKey);
+    hideNotice();
+    setLoading(true);
+
+    try {
+      const [buyData, sellData] = await Promise.all([
+        apiFetch(apiKey, 'pricing/', dateStr),
+        apiFetch(apiKey, 'prosumer-pricing/', dateStr),
+      ]);
+
+      renderChart(parseFrames(buyData), parseFrames(sellData), dateStr);
+    } catch (err) {
+      if (err instanceof TypeError || err.message.includes('Failed to fetch')) {
+        showNotice('warn',
+          'Błąd sieci lub CORS. Uruchom stronę przez lokalny serwer HTTP:\n' +
+          'python3 -m http.server 8000\n' +
+          'a następnie otwórz: http://localhost:8000'
+        );
+      } else if (err.status === 401) {
+        showNotice('error', 'Nieprawidłowy klucz API (401). Sprawdź klucz w aplikacji Pstryk → Konto → Urządzenia i integracje.');
+      } else if (err.status === 403) {
+        showNotice('error', 'Brak dostępu (403). Upewnij się, że klucz API jest aktywny.');
+      } else {
+        showNotice('error', `Błąd: ${err.message || err}`);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // ── Chart ─────────────────────────────────────────────
+  function renderChart(buyPts, sellPts, dateStr) {
+    if (chart) chart.destroy();
+
+    const ctx = document.getElementById('chart').getContext('2d');
+
+    // Yellow gradient fill for buy price
+    const buyGrad = ctx.createLinearGradient(0, 0, 0, 290);
+    buyGrad.addColorStop(0, 'rgba(255, 200, 0, 0.48)');
+    buyGrad.addColorStop(1, 'rgba(255, 200, 0, 0.03)');
+
+    const end = nextDay(dateStr);
+
+    chart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        datasets: [
+          {
+            label: 'Cena zakupu',
+            data: buyPts,
+            borderColor: '#FFC400',
+            backgroundColor: buyGrad,
+            borderWidth: 2,
+            fill: 'origin',
+            stepped: 'after',
+            pointRadius: 0,
+            pointHoverRadius: 5,
+            pointHoverBackgroundColor: '#FFC400',
+            order: 2,
+          },
+          {
+            label: 'Cena sprzedaży',
+            data: sellPts,
+            borderColor: '#FF5722',
+            backgroundColor: 'transparent',
+            borderWidth: 2,
+            fill: false,
+            stepped: 'after',
+            pointRadius: 0,
+            pointHoverRadius: 5,
+            pointHoverBackgroundColor: '#FF5722',
+            order: 1,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        animation: { duration: 400 },
+        plugins: {
+          legend: {
+            position: 'bottom',
+            align: 'start',
+            labels: {
+              usePointStyle: true,
+              pointStyle: 'circle',
+              boxWidth: 10,
+              boxHeight: 10,
+              padding: 22,
+              color: '#555',
+              font: { size: 13 },
+            },
+          },
+          tooltip: {
+            backgroundColor: 'rgba(255,255,255,0.97)',
+            titleColor: '#333',
+            bodyColor: '#555',
+            borderColor: '#e0e5ea',
+            borderWidth: 1,
+            padding: 12,
+            cornerRadius: 10,
+            callbacks: {
+              label: (c) => {
+                const v = c.parsed.y != null ? c.parsed.y.toFixed(4) : '—';
+                return `  ${c.dataset.label}: ${v} zł/kWh`;
+              },
+            },
+          },
+        },
+        scales: {
+          x: {
+            type: 'time',
+            time: {
+              unit: 'hour',
+              stepSize: 4,
+              displayFormats: { hour: 'HH:mm' },
+              tooltipFormat: 'HH:mm',
+            },
+            min: dateStr + 'T00:00:00',
+            max: end + 'T00:00:00',
+            grid: { display: false },
+            border: { color: '#e4e9ed' },
+            ticks: {
+              color: '#aab4be',
+              font: { size: 12 },
+              maxRotation: 0,
+            },
+          },
+          y: {
+            position: 'left',
+            min: 0,
+            grid: {
+              color: 'rgba(0, 0, 0, 0.05)',
+              borderDash: [4, 4],
+            },
+            border: { display: false, dash: [4, 4] },
+            ticks: {
+              color: '#aab4be',
+              font: { size: 12 },
+              callback: (v) => v.toFixed(1),
+            },
+          },
+        },
+      },
+    });
+  }
+
+  // ── UI helpers ────────────────────────────────────────
+  function showNotice(type, msg) {
+    const el = document.getElementById('notice');
+    el.className = `notice ${type}`;
+    el.style.whiteSpace = 'pre-line';
+    el.textContent = msg;
+    el.style.display = 'block';
+  }
+
+  function hideNotice() {
+    document.getElementById('notice').style.display = 'none';
+  }
+
+  function setLoading(on) {
+    const btn = document.getElementById('fetchBtn');
+    btn.disabled = on;
+    btn.textContent = on ? 'Pobieranie…' : 'Pobierz dane';
+  }
+</script>
+</body>
+</html>
