@@ -208,6 +208,8 @@
     });
     if (!res.ok) {
       const body = await res.text().catch(() => '');
+      console.error(`[pstryk] ${res.status} ${res.statusText} — ${url}`);
+      if (body) console.error(`[pstryk] response body:`, body);
       throw Object.assign(new Error(body.slice(0, 120) || res.statusText), { status: res.status });
     }
     return res.json();
