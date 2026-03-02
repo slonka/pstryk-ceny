@@ -64,7 +64,8 @@
       transition: border-color 0.18s;
     }
 
-    .field input[type="text"] { width: 310px; }
+    .field input[type="text"],
+    .field input[type="password"] { width: 310px; max-width: calc(100vw - 64px); }
     .field input:focus { border-color: #00bcd4; background: #fff; }
 
     .btn {
@@ -168,7 +169,7 @@
   <div class="controls">
     <div class="field">
       <label for="apiKey">Klucz API Pstryk</label>
-      <input type="text" id="apiKey" placeholder="Wklej klucz z aplikacji (Konto → Urządzenia i integracje)">
+      <input type="password" id="apiKey" placeholder="Wklej klucz z aplikacji (Konto → Urządzenia i integracje)" autocomplete="off">
     </div>
     <div class="field">
       <label for="date">Data</label>
