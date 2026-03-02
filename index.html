@@ -86,6 +86,33 @@
     .btn:active { transform: translateY(0); }
     .btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
 
+    /* ── Toggle ───────────────────────────────── */
+    .toggle {
+      display: flex;
+      background: #f0f2f5;
+      border-radius: 9px;
+      padding: 3px;
+    }
+
+    .toggle-btn {
+      border: none;
+      background: transparent;
+      border-radius: 7px;
+      padding: 6px 16px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      color: #aab4be;
+      transition: all 0.15s;
+      white-space: nowrap;
+    }
+
+    .toggle-btn.active {
+      background: #fff;
+      color: #1a2433;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.1);
+    }
+
     /* ── Chart header ─────────────────────────── */
     .chart-meta {
       display: flex;
@@ -148,6 +175,13 @@
       <input type="date" id="date">
     </div>
     <button class="btn" id="fetchBtn" onclick="fetchData()">Pobierz dane</button>
+    <div class="field">
+      <label>Typ ceny</label>
+      <div class="toggle">
+        <button class="toggle-btn" id="btnGross" onclick="setGross(true)">Brutto</button>
+        <button class="toggle-btn" id="btnNet"   onclick="setGross(false)">Netto</button>
+      </div>
+    </div>
   </div>
 
   <div id="notice" class="notice"></div>
@@ -166,15 +200,37 @@
 
 <script>
   const API_BASE = 'https://api.pstryk.pl/integrations/';
+  const VAT = 1.23;
   let chart = null;
+  let lastBuyPts = null, lastSellPts = null, lastDateStr = null;
+  let isGross = localStorage.getItem('pstryk_is_gross') !== 'false';
 
   // ── Init defaults ────────────────────────────────────
   document.getElementById('date').value = new Date().toISOString().slice(0, 10);
+  applyToggleUI();
 
   const savedKey = localStorage.getItem('pstryk_api_key');
   if (savedKey) {
     document.getElementById('apiKey').value = savedKey;
     fetchData();
+  }
+
+  function setGross(gross) {
+    isGross = gross;
+    localStorage.setItem('pstryk_is_gross', gross);
+    applyToggleUI();
+    if (lastBuyPts) renderChart(lastBuyPts, lastSellPts, lastDateStr);
+  }
+
+  function applyToggleUI() {
+    document.getElementById('btnGross').classList.toggle('active',  isGross);
+    document.getElementById('btnNet').classList.toggle('active',   !isGross);
+    const hint = document.querySelector('.axis-hint');
+    hint.textContent = isGross ? 'Cena brutto (zł/kWh)' : 'Cena netto (zł/kWh)';
+  }
+
+  function toDisplayPrice(v) {
+    return isGross ? v : v / VAT;
   }
 
   // ── Helpers ──────────────────────────────────────────
@@ -224,7 +280,10 @@
         apiFetch(apiKey, 'prosumer-pricing/', dateStr),
       ]);
 
-      renderChart(parseFrames(buyData), parseFrames(sellData), dateStr);
+      lastBuyPts  = parseFrames(buyData);
+      lastSellPts = parseFrames(sellData);
+      lastDateStr = dateStr;
+      renderChart(lastBuyPts, lastSellPts, lastDateStr);
     } catch (err) {
       if (err instanceof TypeError || err.message.includes('Failed to fetch')) {
         showNotice('warn',
@@ -287,6 +346,8 @@
     buyGrad.addColorStop(1, 'rgba(255, 200, 0, 0.03)');
 
     const end = nextDay(dateStr);
+    const buy  = buyPts.map(p  => ({ x: p.x, y: toDisplayPrice(p.y) }));
+    const sell = sellPts.map(p => ({ x: p.x, y: toDisplayPrice(p.y) }));
 
     chart = new Chart(ctx, {
       type: 'line',
@@ -294,7 +355,7 @@
         datasets: [
           {
             label: 'Cena zakupu',
-            data: buyPts,
+            data: buy,
             borderColor: '#FFC400',
             backgroundColor: buyGrad,
             borderWidth: 2,
@@ -307,7 +368,7 @@
           },
           {
             label: 'Cena sprzedaży',
-            data: sellPts,
+            data: sell,
             borderColor: '#FF5722',
             backgroundColor: 'transparent',
             borderWidth: 2,
